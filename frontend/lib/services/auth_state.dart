@@ -17,14 +17,27 @@ class AuthState extends ChangeNotifier {
 
   bool get isAuthenticated => _user != null;
 
+  String get userId => _user?['id']?.toString() ?? '';
   String get userName => _user?['full_name'] ?? 'Team Member';
   String get userEmail => _user?['email'] ?? '';
   bool get isPlatformAdmin => _user?['is_platform_admin'] == true;
 
   String get companyName => _user?['company_details']?['name'] ?? _user?['company']?['name'] ?? 'My Workspace';
   String get companySlug => _user?['company_details']?['slug'] ?? _user?['company']?['slug'] ?? 'workspace';
-  String? get companyId => _user?['company_details']?['id']?.toString() ?? _user?['company']?.toString();
+  String? get companyId => _user?['company_details']?['id']?.toString() ?? _user?['company']?['id']?.toString() ?? _user?['company']?.toString();
   String get roleName => _user?['role_details']?['name'] ?? _user?['role']?['name'] ?? 'Member';
+  String? get departmentName => _user?['department_details']?['name'] ?? _user?['department']?['name'];
+
+  List<String> get rolePermissions {
+    final perms = _user?['role_details']?['permissions'] ?? _user?['role']?['permissions'];
+    if (perms is List) {
+      return perms.map((e) => e.toString()).toList();
+    }
+    return [];
+  }
+
+  bool get isOwner => roleName.toLowerCase() == 'owner' || isPlatformAdmin || rolePermissions.contains('*');
+  bool get canManageUsers => isOwner || roleName.toLowerCase() == 'admin' || rolePermissions.contains('team.manage');
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();

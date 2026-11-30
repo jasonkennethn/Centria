@@ -41,13 +41,11 @@ Future<void> _preloadUniversalIcons() async {
 }
 
 void main() async {
-  // Use path URL strategy for clean URLs (e.g. site.com/dashboard instead of site.com/#/dashboard)
   usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
   await _preloadUniversalIcons();
   try {
     final prefs = await SharedPreferences.getInstance();
-    // Clear legacy persistent key so splash screen displays on each fresh browser launch
     await prefs.remove('centria_has_seen_splash');
   } catch (_) {}
   await AuthState().init();
@@ -77,32 +75,47 @@ class CentriaApp extends StatelessWidget {
           case '/dashboard':
             return MaterialPageRoute(
               settings: settings,
-              builder: (_) => const AppShell(initialIndex: 0),
+              builder: (_) => const AppShell(initialTab: 'dashboard'),
             );
           case '/projects':
             return MaterialPageRoute(
               settings: settings,
-              builder: (_) => const AppShell(initialIndex: 1),
+              builder: (_) => const AppShell(initialTab: 'projects'),
             );
           case '/tasks':
             return MaterialPageRoute(
               settings: settings,
-              builder: (_) => const AppShell(initialIndex: 2),
+              builder: (_) => const AppShell(initialTab: 'tasks'),
             );
           case '/knowledge':
             return MaterialPageRoute(
               settings: settings,
-              builder: (_) => const AppShell(initialIndex: 3),
+              builder: (_) => const AppShell(initialTab: 'knowledge'),
             );
           case '/approvals':
             return MaterialPageRoute(
               settings: settings,
-              builder: (_) => const AppShell(initialIndex: 4),
+              builder: (_) => const AppShell(initialTab: 'approvals'),
+            );
+          case '/users':
+            return MaterialPageRoute(
+              settings: settings,
+              builder: (_) => const AppShell(initialTab: 'users'),
+            );
+          case '/departments':
+            return MaterialPageRoute(
+              settings: settings,
+              builder: (_) => const AppShell(initialTab: 'departments'),
             );
           case '/admin':
             return MaterialPageRoute(
               settings: settings,
-              builder: (_) => const AppShell(initialIndex: 5),
+              builder: (_) => const AppShell(initialTab: 'admin'),
+            );
+          case '/login':
+            return MaterialPageRoute(
+              settings: settings,
+              builder: (_) => const HomepageScreen(openLoginOnLoad: true),
             );
           case '/splash':
             return MaterialPageRoute(
@@ -120,4 +133,3 @@ class CentriaApp extends StatelessWidget {
     );
   }
 }
-

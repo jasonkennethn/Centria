@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from core.models import Company, User, Role, PasswordResetOTP
+from core.models import Company, User, Role, Department, PasswordResetOTP
 
 
 @admin.register(Company)
@@ -17,23 +17,30 @@ class RoleAdmin(admin.ModelAdmin):
     list_filter = ('is_system',)
 
 
+@admin.register(Department)
+class DepartmentAdmin(admin.ModelAdmin):
+    list_display = ('name', 'company', 'head', 'created_at')
+    search_fields = ('name',)
+    list_filter = ('company',)
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    list_display = ('email', 'full_name', 'company', 'role', 'is_platform_admin', 'is_staff', 'is_active')
-    list_filter = ('is_platform_admin', 'is_staff', 'is_active', 'company')
+    list_display = ('email', 'full_name', 'company', 'role', 'department', 'is_platform_admin', 'is_staff', 'is_active')
+    list_filter = ('is_platform_admin', 'is_staff', 'is_active', 'company', 'department')
     search_fields = ('email', 'full_name')
     ordering = ('email',)
     fieldsets = (
         (None, {'fields': ('email', 'password')}),
         ('Personal Info', {'fields': ('full_name', 'avatar_url')}),
-        ('Tenant & Role', {'fields': ('company', 'role')}),
+        ('Tenant, Role & Department', {'fields': ('company', 'role', 'department')}),
         ('Permissions', {'fields': ('is_platform_admin', 'is_staff', 'is_superuser', 'is_active', 'groups', 'user_permissions')}),
         ('Important dates', {'fields': ('last_login', 'date_joined')}),
     )
     add_fieldsets = (
         (None, {
             'classes': ('wide',),
-            'fields': ('email', 'full_name', 'company', 'role', 'password1', 'password2'),
+            'fields': ('email', 'full_name', 'company', 'role', 'department', 'password1', 'password2'),
         }),
     )
 

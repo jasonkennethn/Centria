@@ -51,6 +51,30 @@ class Role(models.Model):
         return f"{self.name} ({self.company.name if self.company else 'System'})"
 
 
+class Department(models.Model):
+    """Organizational department within a company."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='departments')
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True)
+    head = models.ForeignKey(
+        'User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='headed_departments',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('company', 'name')
+        ordering = ['name']
+
+    def __str__(self):
+        return f"{self.name} ({self.company.name})"
+
+
 class UserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
@@ -79,6 +103,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     avatar_url = models.URLField(blank=True, max_length=1000)
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='users', null=True, blank=True)
     role = models.ForeignKey(Role, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
+    department = models.ForeignKey(Department, on_delete=models.SET_NULL, null=True, blank=True, related_name='members')
     
     is_platform_admin = models.BooleanField(default=False)
     is_staff = models.BooleanField(default=False)

@@ -1,32 +1,34 @@
+import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:centria/theme/app_theme.dart';
 import 'package:centria/services/auth_state.dart';
+import 'package:centria/services/api_service.dart';
+import 'package:centria/services/realtime_service.dart';
 import 'package:centria/screens/dashboard_screen.dart';
 import 'package:centria/screens/projects_screen.dart';
 import 'package:centria/screens/tasks_screen.dart';
 import 'package:centria/screens/knowledge_screen.dart';
 import 'package:centria/screens/approvals_screen.dart';
+import 'package:centria/screens/users_screen.dart';
+import 'package:centria/screens/departments_screen.dart';
 import 'package:centria/screens/platform_admin_screen.dart';
 import 'package:centria/widgets/ai_assistant_sheet.dart';
-
-import 'dart:async';
-import 'dart:ui';
-import 'package:centria/services/api_service.dart';
-import 'package:centria/services/realtime_service.dart';
 import 'package:centria/widgets/app_download_dialog.dart';
 import 'package:centria/widgets/app_icons.dart';
 
 class AppShell extends StatefulWidget {
   final int initialIndex;
-  const AppShell({super.key, this.initialIndex = 0});
+  final String? initialTab;
+  const AppShell({super.key, this.initialIndex = 0, this.initialTab});
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends State<AppShell> {
-  late int _currentIndex;
+  late String _currentTab;
   StreamSubscription? _notifSub;
   int _unreadNotifs = 1;
   final List<Map<String, dynamic>> _liveNotifications = [
@@ -41,10 +43,36 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
+    _currentTab = widget.initialTab ?? _tabFromIndex(widget.initialIndex);
     ApiService.prefetchWorkspace();
     RealtimeService.instance.connect();
     _subscribeNotifications();
+    AuthState().addListener(_onAuthChanged);
+  }
+
+  void _onAuthChanged() {
+    if (mounted) setState(() {});
+  }
+
+  String _tabFromIndex(int idx) {
+    switch (idx) {
+      case 1:
+        return 'projects';
+      case 2:
+        return 'tasks';
+      case 3:
+        return 'knowledge';
+      case 4:
+        return 'approvals';
+      case 5:
+        return 'users';
+      case 6:
+        return 'departments';
+      case 7:
+        return 'admin';
+      default:
+        return 'dashboard';
+    }
   }
 
   void _subscribeNotifications() {
@@ -234,16 +262,17 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    AuthState().removeListener(_onAuthChanged);
     _notifSub?.cancel();
     super.dispose();
   }
 
   void _openAiAssistant() {
     String ctx = 'general';
-    if (_currentIndex == 0) ctx = 'reporting';
-    if (_currentIndex == 1) ctx = 'project';
-    if (_currentIndex == 2) ctx = 'task';
-    if (_currentIndex == 3) ctx = 'document';
+    if (_currentTab == 'dashboard') ctx = 'reporting';
+    if (_currentTab == 'projects') ctx = 'project';
+    if (_currentTab == 'tasks') ctx = 'task';
+    if (_currentTab == 'knowledge') ctx = 'document';
 
     final width = MediaQuery.of(context).size.width;
     final isDesktop = width >= 860;
@@ -272,21 +301,37 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  Widget _buildActiveScreen(bool canManageUsers, bool isSuper) {
+    switch (_currentTab) {
+      case 'projects':
+        return const ProjectsScreen();
+      case 'tasks':
+        return const TasksScreen();
+      case 'knowledge':
+        return const KnowledgeScreen();
+      case 'approvals':
+        return const ApprovalsScreen();
+      case 'users':
+        return canManageUsers ? const UsersScreen() : const DashboardScreen();
+      case 'departments':
+        return canManageUsers
+            ? DepartmentsScreen(onOpenUsers: () => setState(() => _currentTab = 'users'))
+            : const DashboardScreen();
+      case 'admin':
+        return isSuper ? const PlatformAdminScreen() : const DashboardScreen();
+      case 'dashboard':
+      default:
+        return const DashboardScreen();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
     final isMobile = width < 860;
     final auth = AuthState();
     final isSuper = auth.isPlatformAdmin;
-
-    final screens = [
-      const DashboardScreen(),
-      const ProjectsScreen(),
-      const TasksScreen(),
-      const KnowledgeScreen(),
-      const ApprovalsScreen(),
-      if (isSuper) const PlatformAdminScreen(),
-    ];
+    final canManageUsers = auth.canManageUsers;
 
     return Scaffold(
       backgroundColor: AppColors.paper,
@@ -340,7 +385,7 @@ class _AppShellState extends State<AppShell> {
               ),
             )
           : null,
-      drawer: isMobile ? Drawer(child: _buildSidebar(auth, isSuper)) : null,
+      drawer: isMobile ? Drawer(child: _buildSidebar(auth, canManageUsers, isSuper)) : null,
       body: Stack(
         children: [
           Row(
@@ -348,13 +393,13 @@ class _AppShellState extends State<AppShell> {
               if (!isMobile)
                 SizedBox(
                   width: 240,
-                  child: _buildSidebar(auth, isSuper),
+                  child: _buildSidebar(auth, canManageUsers, isSuper),
                 ),
               Expanded(
                 child: Column(
                   children: [
                     if (!isMobile) _buildTopBar(auth),
-                    Expanded(child: screens[_currentIndex.clamp(0, screens.length - 1)]),
+                    Expanded(child: _buildActiveScreen(canManageUsers, isSuper)),
                   ],
                 ),
               ),
@@ -405,124 +450,130 @@ class _AppShellState extends State<AppShell> {
                 ],
               ),
               child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // Breadcrumb / Current page label
-              Flexible(
-                child: Text(
-                  _getPageTitle(),
-                  style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  ValueListenableBuilder<bool>(
-                    valueListenable: RealtimeService.instance.isConnected,
-                    builder: (ctx, connected, _) {
-                      if (!connected) return const SizedBox.shrink();
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE8F5E9),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFA5D6A7)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Color(0xFF2E7D32),
-                              ),
+                  Flexible(
+                    child: Text(
+                      _getPageTitle(),
+                      style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ValueListenableBuilder<bool>(
+                        valueListenable: RealtimeService.instance.isConnected,
+                        builder: (ctx, connected, _) {
+                          if (!connected) return const SizedBox.shrink();
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: const Color(0xFFA5D6A7)),
                             ),
-                            if (!compact) ...[
-                              const SizedBox(width: 6),
-                              Text(
-                                'Neon DB Live',
-                                style: GoogleFonts.inter(
-                                   fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF2E7D32),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Color(0xFF2E7D32),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(width: 10),
-                  compact
-                      ? IconButton(
-                          onPressed: _openAiAssistant,
-                          icon: AppIcons.sparkles(size: 18, color: AppColors.violet),
-                          tooltip: 'Centria Assistant',
-                        )
-                      : OutlinedButton.icon(
-                          onPressed: _openAiAssistant,
-                          icon: AppIcons.sparkles(size: 14, color: AppColors.violet),
-                          label: Text('Centria Assistant', style: GoogleFonts.inter(color: AppColors.violet, fontWeight: FontWeight.w700)),
-                        ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    icon: Badge(
-                      isLabelVisible: _unreadNotifs > 0,
-                      label: Text('$_unreadNotifs', style: const TextStyle(fontSize: 10)),
-                      child: AppIcons.bell(color: AppColors.ink, size: 20),
-                    ),
-                    tooltip: 'Notifications',
-                    onPressed: _openNotificationsSheet,
-                  ),
-                  const SizedBox(width: 10),
-                  // User Avatar
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(color: const Color(0xFFDFEAD5), borderRadius: BorderRadius.circular(10)),
-                    child: Center(
-                      child: Text(
-                        auth.userName.isNotEmpty ? auth.userName[0].toUpperCase() : 'U',
-                        style: GoogleFonts.inter(fontWeight: FontWeight.w800, color: const Color(0xFF45643D)),
+                                if (!compact) ...[
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Neon DB Live',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFF2E7D32),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      compact
+                          ? IconButton(
+                              onPressed: _openAiAssistant,
+                              icon: AppIcons.sparkles(size: 18, color: AppColors.violet),
+                              tooltip: 'Centria Assistant',
+                            )
+                          : OutlinedButton.icon(
+                              onPressed: _openAiAssistant,
+                              icon: AppIcons.sparkles(size: 14, color: AppColors.violet),
+                              label: Text('Centria Assistant', style: GoogleFonts.inter(color: AppColors.violet, fontWeight: FontWeight.w700)),
+                            ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        icon: Badge(
+                          isLabelVisible: _unreadNotifs > 0,
+                          label: Text('$_unreadNotifs', style: const TextStyle(fontSize: 10)),
+                          child: AppIcons.bell(color: AppColors.ink, size: 20),
+                        ),
+                        tooltip: 'Notifications',
+                        onPressed: _openNotificationsSheet,
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(color: const Color(0xFFDFEAD5), borderRadius: BorderRadius.circular(10)),
+                        child: Center(
+                          child: Text(
+                            auth.userName.isNotEmpty ? auth.userName[0].toUpperCase() : 'U',
+                            style: GoogleFonts.inter(fontWeight: FontWeight.w800, color: const Color(0xFF45643D)),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
-  },
-);
-}
+  }
 
   String _getPageTitle() {
-    switch (_currentIndex) {
-      case 0:
+    switch (_currentTab) {
+      case 'dashboard':
         return 'Workspace Overview';
-      case 1:
+      case 'projects':
         return 'Active Projects';
-      case 2:
+      case 'tasks':
         return 'Task Execution & Kanban';
-      case 3:
+      case 'knowledge':
         return 'Knowledge Base & Citations';
-      case 4:
+      case 'approvals':
         return 'Operational Approvals';
-      case 5:
+      case 'users':
+        return 'Company Users & Work Assignments';
+      case 'departments':
+        return 'Departments & Members';
+      case 'admin':
         return 'Platform Administration';
       default:
         return 'Centria Platform';
     }
   }
 
-  Widget _buildSidebar(AuthState auth, bool isSuper) {
+  Widget _buildSidebar(AuthState auth, bool canManageUsers, bool isSuper) {
+    final roleLine = auth.departmentName != null && auth.departmentName!.isNotEmpty
+        ? '${auth.roleName} · ${auth.departmentName}'
+        : auth.roleName;
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.76),
@@ -537,7 +588,6 @@ class _AppShellState extends State<AppShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Brand
           Row(
             children: [
               ClipRRect(
@@ -560,7 +610,6 @@ class _AppShellState extends State<AppShell> {
           ),
           const SizedBox(height: 10),
 
-          // Workspace Card
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(color: const Color(0xFFF0F3EE), borderRadius: BorderRadius.circular(10)),
@@ -570,7 +619,7 @@ class _AppShellState extends State<AppShell> {
                   width: 26,
                   height: 26,
                   decoration: BoxDecoration(color: const Color(0xFFDFEAD5), borderRadius: BorderRadius.circular(6)),
-                  child: Center(child: Text(auth.companyName.isNotEmpty ? auth.companyName[0] : 'N', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Color(0xFF45643D)))),
+                  child: Center(child: Text(auth.companyName.isNotEmpty ? auth.companyName[0].toUpperCase() : 'N', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Color(0xFF45643D)))),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -578,7 +627,7 @@ class _AppShellState extends State<AppShell> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(auth.companyName, style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
-                      Text(auth.roleName, style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted)),
+                      Text(roleLine, style: GoogleFonts.inter(fontSize: 9, color: AppColors.muted), overflow: TextOverflow.ellipsis),
                     ],
                   ),
                 ),
@@ -587,26 +636,32 @@ class _AppShellState extends State<AppShell> {
           ),
           const SizedBox(height: 10),
 
-          // Navigation Links
           Text('WORKSPACE', style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w800, color: AppColors.muted, letterSpacing: 0.8)),
           const SizedBox(height: 4),
 
-          _navItem(0, 'My Day', iconWidget: AppIcons.calendar(size: 19, color: _currentIndex == 0 ? AppColors.teal : const Color(0xFF708078))),
-          _navItem(1, 'Projects', iconWidget: AppIcons.folder(size: 19, color: _currentIndex == 1 ? AppColors.teal : const Color(0xFF708078))),
-          _navItem(2, 'Issues & Tasks', iconWidget: AppIcons.checklist(size: 19, color: _currentIndex == 2 ? AppColors.teal : const Color(0xFF708078))),
-          _navItem(3, 'Knowledge', iconWidget: AppIcons.book(size: 19, color: _currentIndex == 3 ? AppColors.teal : const Color(0xFF708078))),
-          _navItem(4, 'Approvals', iconWidget: AppIcons.shieldCheck(size: 19, color: _currentIndex == 4 ? AppColors.amber : const Color(0xFF708078))),
+          _navItem('dashboard', 'My Day', iconWidget: AppIcons.calendar(size: 19, color: _currentTab == 'dashboard' ? AppColors.teal : const Color(0xFF708078))),
+          _navItem('projects', 'Projects', iconWidget: AppIcons.folder(size: 19, color: _currentTab == 'projects' ? AppColors.teal : const Color(0xFF708078))),
+          _navItem('tasks', 'Issues & Tasks', iconWidget: AppIcons.checklist(size: 19, color: _currentTab == 'tasks' ? AppColors.teal : const Color(0xFF708078))),
+          _navItem('knowledge', 'Knowledge', iconWidget: AppIcons.book(size: 19, color: _currentTab == 'knowledge' ? AppColors.teal : const Color(0xFF708078))),
+          _navItem('approvals', 'Approvals', iconWidget: AppIcons.shieldCheck(size: 19, color: _currentTab == 'approvals' ? AppColors.amber : const Color(0xFF708078))),
+
+          if (canManageUsers) ...[
+            const SizedBox(height: 12),
+            Text('COMPANY ADMIN', style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w800, color: AppColors.teal, letterSpacing: 0.8)),
+            const SizedBox(height: 4),
+            _navItem('users', 'Users', iconWidget: AppIcons.users(size: 19, color: _currentTab == 'users' ? AppColors.teal : const Color(0xFF708078))),
+            _navItem('departments', 'Departments', iconWidget: AppIcons.department(size: 19, color: _currentTab == 'departments' ? AppColors.teal : const Color(0xFF708078))),
+          ],
 
           if (isSuper) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Text('PLATFORM', style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w800, color: AppColors.teal, letterSpacing: 0.8)),
             const SizedBox(height: 4),
-            _navItem(5, 'Platform Admin', iconWidget: AppIcons.shieldCheck(size: 19, color: _currentIndex == 5 ? AppColors.teal : const Color(0xFF708078))),
+            _navItem('admin', 'Platform Admin', iconWidget: AppIcons.shieldCheck(size: 19, color: _currentTab == 'admin' ? AppColors.teal : const Color(0xFF708078))),
           ],
 
           const Spacer(),
 
-          // User Footer
           Container(
             padding: const EdgeInsets.symmetric(vertical: 12),
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.line))),
@@ -637,8 +692,8 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _navItem(int index, String label, {Widget? iconWidget, IconData? icon}) {
-    final active = _currentIndex == index;
+  Widget _navItem(String tabKey, String label, {Widget? iconWidget, IconData? icon}) {
+    final active = _currentTab == tabKey;
     final color = active ? AppColors.teal : const Color(0xFF708078);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 2),
@@ -657,9 +712,9 @@ class _AppShellState extends State<AppShell> {
         dense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         onTap: () {
-          setState(() => _currentIndex = index);
+          setState(() => _currentTab = tabKey);
           if (MediaQuery.of(context).size.width < 860) {
-            Navigator.pop(context); // close drawer
+            Navigator.pop(context);
           }
         },
       ),

@@ -124,6 +124,16 @@ class AppIcons {
     return _paint(size, _ExtensionPainter(color: color));
   }
 
+  /// Users / Team icon
+  static Widget users({double size = 20, Color color = const Color(0xFF176B5D)}) {
+    return _paint(size, _UsersPainter(color: color));
+  }
+
+  /// Departments / Organization structure icon
+  static Widget department({double size = 20, Color color = const Color(0xFF176B5D)}) {
+    return _paint(size, _DepartmentPainter(color: color));
+  }
+
   static Widget _paint(double size, CustomPainter painter) {
     return SizedBox(
       width: size,
@@ -1056,5 +1066,92 @@ class _ExtensionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ExtensionPainter oldDelegate) => oldDelegate.color != color;
+}
+
+class _UsersPainter extends CustomPainter {
+  final Color color;
+  const _UsersPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / 24.0;
+    canvas.save();
+    canvas.scale(scale, scale);
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Primary user head & shoulders
+    canvas.drawCircle(const Offset(9, 8), 3.2, stroke);
+    final body1 = Path()
+      ..moveTo(3, 19.5)
+      ..cubicTo(3, 16, 5.5, 14.2, 9, 14.2)
+      ..cubicTo(12.5, 14.2, 15, 16, 15, 19.5);
+    canvas.drawPath(body1, stroke);
+
+    // Secondary user head & shoulders
+    final head2 = Path()
+      ..moveTo(15.5, 5.5)
+      ..arcToPoint(const Offset(15.5, 11), radius: const Radius.circular(2.8));
+    canvas.drawPath(head2, stroke);
+    final body2 = Path()
+      ..moveTo(16.5, 14.5)
+      ..cubicTo(19, 14.8, 21, 16.5, 21, 19.5);
+    canvas.drawPath(body2, stroke);
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _UsersPainter oldDelegate) => oldDelegate.color != color;
+}
+
+class _DepartmentPainter extends CustomPainter {
+  final Color color;
+  const _DepartmentPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / 24.0;
+    canvas.save();
+    canvas.scale(scale, scale);
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Building outline
+    final building = RRect.fromRectAndRadius(const Rect.fromLTWH(4, 3, 11, 18), const Radius.circular(2));
+    canvas.drawRRect(building, stroke);
+
+    // Side wing
+    final wing = Path()
+      ..moveTo(15, 9)
+      ..lineTo(19.5, 9)
+      ..arcToPoint(const Offset(21, 10.5), radius: const Radius.circular(1.5))
+      ..lineTo(21, 21)
+      ..lineTo(15, 21);
+    canvas.drawPath(wing, stroke);
+
+    // Windows
+    canvas.drawLine(const Offset(7.5, 7), const Offset(8.5, 7), stroke);
+    canvas.drawLine(const Offset(11, 7), const Offset(12, 7), stroke);
+    canvas.drawLine(const Offset(7.5, 11), const Offset(8.5, 11), stroke);
+    canvas.drawLine(const Offset(11, 11), const Offset(12, 11), stroke);
+    canvas.drawLine(const Offset(7.5, 15), const Offset(8.5, 15), stroke);
+    canvas.drawLine(const Offset(11, 15), const Offset(12, 15), stroke);
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _DepartmentPainter oldDelegate) => oldDelegate.color != color;
 }
 

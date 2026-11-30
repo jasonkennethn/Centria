@@ -10,7 +10,8 @@ import 'package:centria/widgets/app_icons.dart';
 import 'package:centria/widgets/hover_card.dart';
 
 class HomepageScreen extends StatefulWidget {
-  const HomepageScreen({super.key});
+  final bool openLoginOnLoad;
+  const HomepageScreen({super.key, this.openLoginOnLoad = false});
 
   @override
   State<HomepageScreen> createState() => _HomepageScreenState();
@@ -31,6 +32,16 @@ class _HomepageScreenState extends State<HomepageScreen> {
   int _workflowStep = 0; // 0..3
   bool _isYearlyBilling = false;
   int? _expandedFaq;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openLoginOnLoad) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openAuthModal(isSignUp: false);
+      });
+    }
+  }
 
   // Modals
   void _openAuthModal({bool isSignUp = false}) {
@@ -143,39 +154,53 @@ class _HomepageScreenState extends State<HomepageScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1200),
               child: isMobile
-                  ? Center(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Image.asset(
-                              'assets/images/logo.png',
-                              width: 38,
-                              height: 38,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: AppColors.teal,
-                                  borderRadius: BorderRadius.circular(10),
-                                  boxShadow: [
-                                    BoxShadow(color: AppColors.teal.withValues(alpha: 0.2), blurRadius: 10, offset: const Offset(0, 4)),
-                                  ],
-                                ),
-                                child: const Center(
-                                  child: Text('c', style: TextStyle(color: AppColors.lime, fontSize: 22, fontWeight: FontWeight.w900)),
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.asset(
+                                'assets/images/logo.png',
+                                width: 34,
+                                height: 34,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) => Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.teal,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Center(
+                                    child: Text('c', style: TextStyle(color: AppColors.lime, fontSize: 20, fontWeight: FontWeight.w900)),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          Text(
-                            'Centria',
-                            style: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -1.2, color: AppColors.ink),
-                          ),
-                        ],
-                      ),
+                            Text(
+                              'Centria',
+                              style: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -1.2, color: AppColors.ink),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextButton(
+                              onPressed: () => _openAuthModal(isSignUp: false),
+                              child: Text('Sign In', style: GoogleFonts.inter(fontWeight: FontWeight.w700, color: AppColors.teal)),
+                            ),
+                            ElevatedButton(
+                              onPressed: () => _openAuthModal(isSignUp: true),
+                              style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
+                              child: const Text('Start'),
+                            ),
+                          ],
+                        ),
+                      ],
                     )
                   : Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -224,17 +249,31 @@ class _HomepageScreenState extends State<HomepageScreen> {
                           ],
                         ),
 
-                        // Header Action Button (Desktop)
-                        ElevatedButton(
-                          onPressed: () => _openAuthModal(isSignUp: true),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text('Get Started'),
-                              const SizedBox(width: 6),
-                              AppIcons.arrowForward(size: 14, color: Colors.white),
-                            ],
-                          ),
+                        // Header Action Buttons (Desktop)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            OutlinedButton(
+                              onPressed: () => _openAuthModal(isSignUp: false),
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: Colors.white.withValues(alpha: 0.85),
+                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                              ),
+                              child: const Text('Sign In'),
+                            ),
+                            const SizedBox(width: 10),
+                            ElevatedButton(
+                              onPressed: () => _openAuthModal(isSignUp: true),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text('Get Started'),
+                                  const SizedBox(width: 6),
+                                  AppIcons.arrowForward(size: 14, color: Colors.white),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

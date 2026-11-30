@@ -1,12 +1,11 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:centria/theme/app_theme.dart';
 import 'package:centria/services/api_service.dart';
-import 'package:centria/widgets/skeleton_loader.dart';
-
-import 'dart:async';
 import 'package:centria/services/realtime_service.dart';
+import 'package:centria/widgets/skeleton_loader.dart';
 
 class TasksScreen extends StatefulWidget {
   const TasksScreen({super.key});
@@ -17,6 +16,8 @@ class TasksScreen extends StatefulWidget {
 
 class _TasksScreenState extends State<TasksScreen> {
   List<dynamic> _tasks = [];
+  List<dynamic> _projects = [];
+  List<dynamic> _users = [];
   bool _isLoading = true;
   StreamSubscription? _tasksSub;
 
@@ -31,6 +32,8 @@ class _TasksScreenState extends State<TasksScreen> {
   void initState() {
     super.initState();
     _tasks = ApiService.cachedTasks ?? [];
+    _projects = ApiService.cachedProjects ?? [];
+    _users = ApiService.cachedUsers ?? [];
     _isLoading = _tasks.isEmpty;
     _loadTasks(showLoading: _isLoading);
     _subscribeRealtime();
@@ -64,17 +67,22 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _loadTasks({bool showLoading = true}) async {
     if (showLoading) setState(() => _isLoading = true);
-    final tasks = await ApiService.getTasks();
+    final results = await Future.wait([
+      ApiService.getTasks(forceRefresh: true),
+      ApiService.getProjects(forceRefresh: true),
+      ApiService.getTeamUsers(forceRefresh: true),
+    ]);
     if (mounted) {
       setState(() {
-        _tasks = tasks;
+        _tasks = results[0];
+        _projects = results[1];
+        _users = results[2];
         _isLoading = false;
       });
     }
   }
 
   Future<void> _moveTask(String taskId, String newStatus) async {
-    // Optimistic UI update
     final idx = _tasks.indexWhere((t) => t['id'] == taskId);
     if (idx != -1) {
       setState(() {
@@ -87,9 +95,52 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
+  void _openReassignDialog(Map<String, dynamic> task) {
+    String? selectedAssigneeId = task['assignee']?.toString();
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Text('Assign ${task['key']}', style: GoogleFonts.inter(fontSize: 17, fontWeight: FontWeight.w700)),
+          content: SizedBox(
+            width: 360,
+            child: DropdownButtonFormField<String?>(
+              value: _users.any((u) => u['id'].toString() == selectedAssigneeId) ? selectedAssigneeId : null,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Assignee'),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('Unassigned')),
+                ..._users.map((u) => DropdownMenuItem<String?>(
+                      value: u['id'].toString(),
+                      child: Text('${u['full_name']} (${u['role_details']?['name'] ?? 'Member'})', overflow: TextOverflow.ellipsis),
+                    )),
+              ],
+              onChanged: (val) => setDlgState(() => selectedAssigneeId = val),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                await ApiService.updateTask(task['id'].toString(), assigneeId: selectedAssigneeId ?? '');
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) _loadTasks(showLoading: false);
+              },
+              child: const Text('Save Assignee'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openCreateTaskDialog() {
     final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
     String priority = 'medium';
+    String? selectedProjectId = _projects.isNotEmpty ? _projects.first['id']?.toString() : null;
+    String? selectedAssigneeId;
 
     showDialog(
       context: context,
@@ -97,23 +148,59 @@ class _TasksScreenState extends State<TasksScreen> {
         builder: (ctx, setDlgState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Text('Create Issue / Task', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Task Title', hintText: 'Implement responsive navbar')),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String>(
-                initialValue: priority,
-                decoration: const InputDecoration(labelText: 'Priority'),
-                items: const [
-                  DropdownMenuItem(value: 'low', child: Text('Low')),
-                  DropdownMenuItem(value: 'medium', child: Text('Medium')),
-                  DropdownMenuItem(value: 'high', child: Text('High')),
-                  DropdownMenuItem(value: 'urgent', child: Text('Urgent')),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_projects.isNotEmpty) ...[
+                    DropdownButtonFormField<String>(
+                      value: selectedProjectId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Project *'),
+                      items: _projects
+                          .map((p) => DropdownMenuItem<String>(
+                                value: p['id'].toString(),
+                                child: Text('[${p['key']}] ${p['name']}', overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (val) => setDlgState(() => selectedProjectId = val),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Task Title *', hintText: 'Implement responsive navbar')),
+                  const SizedBox(height: 12),
+                  TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Description', hintText: 'Optional details')),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: priority,
+                    decoration: const InputDecoration(labelText: 'Priority'),
+                    items: const [
+                      DropdownMenuItem(value: 'low', child: Text('Low')),
+                      DropdownMenuItem(value: 'medium', child: Text('Medium')),
+                      DropdownMenuItem(value: 'high', child: Text('High')),
+                      DropdownMenuItem(value: 'urgent', child: Text('Urgent')),
+                    ],
+                    onChanged: (val) => setDlgState(() => priority = val ?? 'medium'),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    value: selectedAssigneeId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Assign To'),
+                    items: [
+                      const DropdownMenuItem<String?>(value: null, child: Text('Unassigned')),
+                      ..._users.map((u) => DropdownMenuItem<String?>(
+                            value: u['id'].toString(),
+                            child: Text('${u['full_name']} (${u['role_details']?['name'] ?? 'Member'})', overflow: TextOverflow.ellipsis),
+                          )),
+                    ],
+                    onChanged: (val) => setDlgState(() => selectedAssigneeId = val),
+                  ),
                 ],
-                onChanged: (val) => setDlgState(() => priority = val ?? 'medium'),
               ),
-            ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -126,22 +213,21 @@ class _TasksScreenState extends State<TasksScreen> {
                   );
                   return;
                 }
-                final projects = await ApiService.getProjects();
-                if (projects.isEmpty) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('No project available. Please create a project first.')),
-                    );
-                  }
+                if (selectedProjectId == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('No project available. Please create a project first.')),
+                  );
                   return;
                 }
-                await ApiService.createTask(projectId: projects.first['id'], title: title, priority: priority);
-                if (ctx.mounted) {
-                  Navigator.pop(ctx);
-                }
-                if (mounted) {
-                  _loadTasks();
-                }
+                await ApiService.createTask(
+                  projectId: selectedProjectId!,
+                  title: title,
+                  description: descCtrl.text.trim(),
+                  priority: priority,
+                  assigneeId: selectedAssigneeId,
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) _loadTasks(showLoading: false);
               },
               child: const Text('Create Task'),
             ),
@@ -225,7 +311,6 @@ class _TasksScreenState extends State<TasksScreen> {
             ),
             const SizedBox(height: 28),
 
-            // Kanban Columns (Responsive: horizontal scroll on screens < 1140px, full stretch on desktop)
             Expanded(
               child: _isLoading
                   ? Row(
@@ -319,6 +404,7 @@ class _TasksScreenState extends State<TasksScreen> {
                     final task = colTasks[idx];
                     final priority = task['priority'] as String? ?? 'medium';
                     final isUrgent = priority == 'urgent' || priority == 'high';
+                    final assigneeName = task['assignee_details']?['full_name']?.toString() ?? 'Unassigned';
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10),
@@ -347,14 +433,29 @@ class _TasksScreenState extends State<TasksScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text('Lead: Priya', style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted)),
+                              Expanded(
+                                child: Text(
+                                  'Assignee: $assigneeName',
+                                  style: GoogleFonts.inter(fontSize: 10, color: AppColors.muted, fontWeight: FontWeight.w600),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                               PopupMenuButton<String>(
                                 icon: const Icon(Icons.more_horiz, size: 16),
-                                onSelected: (newStatus) => _moveTask(task['id'], newStatus),
-                                itemBuilder: (context) => _columns
-                                    .where((c) => c['key'] != statusKey)
-                                    .map((c) => PopupMenuItem(value: c['key'], child: Text('Move to ${c['label']}')))
-                                    .toList(),
+                                onSelected: (action) {
+                                  if (action == '__assign__') {
+                                    _openReassignDialog(task);
+                                  } else {
+                                    _moveTask(task['id'], action);
+                                  }
+                                },
+                                itemBuilder: (context) => [
+                                  const PopupMenuItem(value: '__assign__', child: Text('Assign / Reassign User')),
+                                  const PopupMenuDivider(),
+                                  ..._columns
+                                      .where((c) => c['key'] != statusKey)
+                                      .map((c) => PopupMenuItem(value: c['key'], child: Text('Move to ${c['label']}'))),
+                                ],
                               ),
                             ],
                           ),

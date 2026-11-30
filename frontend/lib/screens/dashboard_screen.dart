@@ -89,9 +89,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  void _openCreateTaskDialog() {
+  void _openCreateTaskDialog() async {
     final titleController = TextEditingController();
     String priority = 'medium';
+    final projects = await ApiService.getProjects();
+    final users = await ApiService.getTeamUsers();
+    if (!mounted) return;
+
+    String? selectedProjectId = projects.isNotEmpty ? projects.first['id']?.toString() : null;
+    String? selectedAssigneeId;
 
     showDialog(
       context: context,
@@ -99,45 +105,73 @@ class _DashboardScreenState extends State<DashboardScreen> {
         builder: (ctx, setDlgState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Text('Create Quick Task', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleController,
-                decoration: const InputDecoration(labelText: 'Task Title', hintText: 'e.g. Verify release checklist'),
-              ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String>(
-                initialValue: priority,
-                decoration: const InputDecoration(labelText: 'Priority'),
-                items: const [
-                  DropdownMenuItem(value: 'low', child: Text('Low')),
-                  DropdownMenuItem(value: 'medium', child: Text('Medium')),
-                  DropdownMenuItem(value: 'high', child: Text('High')),
-                  DropdownMenuItem(value: 'urgent', child: Text('Urgent')),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (projects.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    value: selectedProjectId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Project'),
+                    items: projects
+                        .map((p) => DropdownMenuItem<String>(
+                              value: p['id'].toString(),
+                              child: Text('[${p['key']}] ${p['name']}', overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: (val) => setDlgState(() => selectedProjectId = val),
+                  ),
+                  const SizedBox(height: 12),
                 ],
-                onChanged: (val) => setDlgState(() => priority = val ?? 'medium'),
-              ),
-            ],
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(labelText: 'Task Title', hintText: 'e.g. Verify release checklist'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: priority,
+                  decoration: const InputDecoration(labelText: 'Priority'),
+                  items: const [
+                    DropdownMenuItem(value: 'low', child: Text('Low')),
+                    DropdownMenuItem(value: 'medium', child: Text('Medium')),
+                    DropdownMenuItem(value: 'high', child: Text('High')),
+                    DropdownMenuItem(value: 'urgent', child: Text('Urgent')),
+                  ],
+                  onChanged: (val) => setDlgState(() => priority = val ?? 'medium'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  value: selectedAssigneeId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Assign To'),
+                  items: [
+                    const DropdownMenuItem<String?>(value: null, child: Text('Unassigned')),
+                    ...users.map((u) => DropdownMenuItem<String?>(
+                          value: u['id'].toString(),
+                          child: Text('${u['full_name']} (${u['role_details']?['name'] ?? 'Member'})', overflow: TextOverflow.ellipsis),
+                        )),
+                  ],
+                  onChanged: (val) => setDlgState(() => selectedAssigneeId = val),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             ElevatedButton(
               onPressed: () async {
                 final text = titleController.text.trim();
-                if (text.isEmpty) return;
-                // Fetch first project ID
-                final projects = await ApiService.getProjects();
-                if (projects.isNotEmpty) {
-                  final pId = projects.first['id'];
-                  await ApiService.createTask(projectId: pId, title: text, priority: priority);
-                  if (ctx.mounted) {
-                    Navigator.pop(ctx);
-                  }
-                  if (mounted) {
-                    _fetchDashboard();
-                  }
-                }
+                if (text.isEmpty || selectedProjectId == null) return;
+                await ApiService.createTask(
+                  projectId: selectedProjectId!,
+                  title: text,
+                  priority: priority,
+                  assigneeId: selectedAssigneeId,
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) _fetchDashboard(showLoading: false);
               },
               child: const Text('Create Task'),
             ),
@@ -261,7 +295,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     _metricCard('Active projects', '${metrics['active_projects'] ?? 0}', 'Across workspace', Icons.folder_outlined, AppColors.teal),
                     _metricCard('Open issues', '${metrics['open_issues'] ?? 0}', '${metrics['urgent_issues'] ?? 0} urgent', Icons.check_box_outlined, AppColors.amber),
                     _metricCard('Pending review', '${metrics['pending_reviews'] ?? 0}', 'Release gates active', Icons.verified_user_outlined, AppColors.teal2),
-                    _metricCard('Team members', '${user?['company_details']?['plan'] ?? 'Growth'}', 'Operational tier', Icons.people_outline, AppColors.violet),
+                    _metricCard('Team members', '${metrics['team_members'] ?? 1}', '${metrics['departments'] ?? 0} departments', Icons.people_outline, AppColors.violet),
                   ],
                 ),
               const SizedBox(height: 32),

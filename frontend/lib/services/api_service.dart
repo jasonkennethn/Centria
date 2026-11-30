@@ -46,6 +46,9 @@ class ApiService {
   static List<dynamic>? _cachedTasks;
   static List<dynamic>? _cachedApprovals;
   static List<dynamic>? _cachedDocuments;
+  static List<dynamic>? _cachedUsers;
+  static List<dynamic>? _cachedDepartments;
+  static List<dynamic>? _cachedRoles;
   static Map<String, dynamic>? _cachedMe;
 
   static Map<String, dynamic>? get cachedDashboard => _cachedDashboard;
@@ -53,6 +56,9 @@ class ApiService {
   static List<dynamic>? get cachedTasks => _cachedTasks;
   static List<dynamic>? get cachedApprovals => _cachedApprovals;
   static List<dynamic>? get cachedDocuments => _cachedDocuments;
+  static List<dynamic>? get cachedUsers => _cachedUsers;
+  static List<dynamic>? get cachedDepartments => _cachedDepartments;
+  static List<dynamic>? get cachedRoles => _cachedRoles;
   static Map<String, dynamic>? get cachedMe => _cachedMe;
 
   static dynamic _parseJson(http.Response res) {
@@ -62,6 +68,19 @@ class ApiService {
     } catch (_) {
       return null;
     }
+  }
+
+  static String _extractError(dynamic data, String fallback) {
+    if (data is Map) {
+      if (data['error'] != null) return data['error'].toString();
+      if (data['detail'] != null) return data['detail'].toString();
+      for (final entry in data.entries) {
+        final v = entry.value;
+        if (v is List && v.isNotEmpty) return '${entry.key}: ${v.first}';
+        if (v != null) return '${entry.key}: $v';
+      }
+    }
+    return fallback;
   }
 
   static Future<String?> getToken() async {
@@ -129,6 +148,9 @@ class ApiService {
     _cachedTasks = null;
     _cachedApprovals = null;
     _cachedDocuments = null;
+    _cachedUsers = null;
+    _cachedDepartments = null;
+    _cachedRoles = null;
     _cachedMe = null;
     try {
       await _secureStorage.delete(key: 'access_token');
@@ -171,7 +193,6 @@ class ApiService {
         await saveTokens(access: data['access'], refresh: data['refresh']);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('user_data', jsonEncode(data['user']));
-        // Prefetch data immediately after login
         prefetchWorkspace();
         return {'success': true, 'data': data};
       } else {
@@ -293,6 +314,334 @@ class ApiService {
     return _cachedMe;
   }
 
+  // --- Roles, Users & Departments ---
+
+  static Future<List<dynamic>> getRoles({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedRoles != null) {
+      _fetchRolesDirect();
+      return _cachedRoles!;
+    }
+    return await _fetchRolesDirect();
+  }
+
+  static Future<List<dynamic>> _fetchRolesDirect() async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/roles/');
+      final res = await _client.get(url, headers: await _headers());
+      if (res.statusCode == 200) {
+        final data = _parseJson(res);
+        final list = (data is List ? data : (data?['results'] ?? [])) as List<dynamic>;
+        _cachedRoles = list;
+        return list;
+      }
+    } catch (e) {
+      debugPrint('getRoles error: $e');
+    }
+    return _cachedRoles ?? [];
+  }
+
+  static Future<List<dynamic>> getTeamUsers({bool forceRefresh = false, bool includeInactive = false}) async {
+    if (!includeInactive && !forceRefresh && _cachedUsers != null) {
+      _fetchTeamUsersDirect(includeInactive: includeInactive);
+      return _cachedUsers!;
+    }
+    return await _fetchTeamUsersDirect(includeInactive: includeInactive);
+  }
+
+  static Future<List<dynamic>> _fetchTeamUsersDirect({bool includeInactive = false}) async {
+    try {
+      final path = includeInactive ? '$baseUrl/api/auth/team/?include_inactive=1' : '$baseUrl/api/auth/team/';
+      final res = await _client.get(Uri.parse(path), headers: await _headers());
+      if (res.statusCode == 200) {
+        final data = _parseJson(res);
+        final list = (data is List ? data : (data?['results'] ?? [])) as List<dynamic>;
+        if (!includeInactive) {
+          _cachedUsers = list;
+        }
+        return list;
+      }
+    } catch (e) {
+      debugPrint('getTeamUsers error: $e');
+    }
+    return _cachedUsers ?? [];
+  }
+
+  static Future<Map<String, dynamic>> createTeamUser({
+    required String fullName,
+    required String email,
+    required String roleId,
+    required String departmentId,
+    String? password,
+    List<String>? projectIds,
+    List<String>? taskIds,
+    List<Map<String, dynamic>>? newTasks,
+  }) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/team/');
+      final body = <String, dynamic>{
+        'full_name': fullName.trim(),
+        'email': email.trim(),
+        'role_id': roleId,
+        'department_id': departmentId,
+      };
+      if (password != null && password.trim().isNotEmpty) {
+        body['password'] = password;
+      }
+      if (projectIds != null) body['project_ids'] = projectIds;
+      if (taskIds != null) body['task_ids'] = taskIds;
+      if (newTasks != null && newTasks.isNotEmpty) body['new_tasks'] = newTasks;
+
+      final res = await _client.post(
+        url,
+        headers: await _headers(),
+        body: jsonEncode(body),
+      );
+      final data = _parseJson(res);
+      if (res.statusCode == 201 && data is Map<String, dynamic>) {
+        _cachedUsers = null;
+        _cachedDepartments = null;
+        _cachedProjects = null;
+        _cachedTasks = null;
+        _cachedDashboard = null;
+        return {'success': true, 'data': data};
+      }
+      return {'success': false, 'error': _extractError(data, 'Failed to create user.')};
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: $e'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateTeamUser(
+    String userId, {
+    String? fullName,
+    String? roleId,
+    String? departmentId,
+    bool? isActive,
+    String? password,
+    List<String>? projectIds,
+    List<String>? taskIds,
+    List<Map<String, dynamic>>? newTasks,
+  }) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/team/$userId/');
+      final body = <String, dynamic>{};
+      if (fullName != null) body['full_name'] = fullName.trim();
+      if (roleId != null) body['role_id'] = roleId;
+      if (departmentId != null) body['department_id'] = departmentId;
+      if (isActive != null) body['is_active'] = isActive;
+      if (password != null && password.trim().isNotEmpty) body['password'] = password;
+      if (projectIds != null) body['project_ids'] = projectIds;
+      if (taskIds != null) body['task_ids'] = taskIds;
+      if (newTasks != null && newTasks.isNotEmpty) body['new_tasks'] = newTasks;
+
+      final res = await _client.patch(
+        url,
+        headers: await _headers(),
+        body: jsonEncode(body),
+      );
+      final data = _parseJson(res);
+      if (res.statusCode == 200) {
+        _cachedUsers = null;
+        _cachedDepartments = null;
+        _cachedProjects = null;
+        _cachedTasks = null;
+        _cachedDashboard = null;
+        return {'success': true, 'data': data};
+      }
+      return {'success': false, 'error': _extractError(data, 'Failed to update user.')};
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: $e'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> assignWorkToUser(
+    String userId, {
+    List<String>? projectIds,
+    List<String>? taskIds,
+    List<Map<String, dynamic>>? newTasks,
+    bool syncProjects = true,
+  }) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/team/$userId/assign/');
+      final body = <String, dynamic>{'sync_projects': syncProjects};
+      if (projectIds != null) body['project_ids'] = projectIds;
+      if (taskIds != null) body['task_ids'] = taskIds;
+      if (newTasks != null && newTasks.isNotEmpty) body['new_tasks'] = newTasks;
+
+      final res = await _client.post(
+        url,
+        headers: await _headers(),
+        body: jsonEncode(body),
+      );
+      final data = _parseJson(res);
+      if (res.statusCode == 200) {
+        _cachedUsers = null;
+        _cachedProjects = null;
+        _cachedTasks = null;
+        _cachedDashboard = null;
+        return {'success': true, 'data': data};
+      }
+      return {'success': false, 'error': _extractError(data, 'Failed to assign work.')};
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: $e'};
+    }
+  }
+
+  static Future<bool> deactivateTeamUser(String userId) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/team/$userId/');
+      final res = await _client.delete(url, headers: await _headers());
+      if (res.statusCode == 204 || res.statusCode == 200) {
+        _cachedUsers = null;
+        _cachedDepartments = null;
+        _cachedDashboard = null;
+        return true;
+      }
+    } catch (e) {
+      debugPrint('deactivateTeamUser error: $e');
+    }
+    return false;
+  }
+
+  static Future<List<dynamic>> getDepartments({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedDepartments != null) {
+      _fetchDepartmentsDirect();
+      return _cachedDepartments!;
+    }
+    return await _fetchDepartmentsDirect();
+  }
+
+  static Future<List<dynamic>> _fetchDepartmentsDirect() async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/departments/');
+      final res = await _client.get(url, headers: await _headers());
+      if (res.statusCode == 200) {
+        final data = _parseJson(res);
+        final list = (data is List ? data : (data?['results'] ?? [])) as List<dynamic>;
+        _cachedDepartments = list;
+        return list;
+      }
+    } catch (e) {
+      debugPrint('getDepartments error: $e');
+    }
+    return _cachedDepartments ?? [];
+  }
+
+  static Future<Map<String, dynamic>> createDepartment({
+    required String name,
+    String description = '',
+    String? headId,
+    List<String>? memberIds,
+  }) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/departments/');
+      final body = <String, dynamic>{
+        'name': name.trim(),
+        'description': description.trim(),
+      };
+      if (headId != null && headId.isNotEmpty) body['head_id'] = headId;
+      if (memberIds != null && memberIds.isNotEmpty) body['member_ids'] = memberIds;
+
+      final res = await _client.post(
+        url,
+        headers: await _headers(),
+        body: jsonEncode(body),
+      );
+      final data = _parseJson(res);
+      if (res.statusCode == 201 && data is Map<String, dynamic>) {
+        _cachedDepartments = null;
+        _cachedUsers = null;
+        _cachedDashboard = null;
+        return {'success': true, 'data': data};
+      }
+      return {'success': false, 'error': _extractError(data, 'Failed to create department.')};
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: $e'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateDepartment(
+    String deptId, {
+    String? name,
+    String? description,
+    String? headId,
+  }) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/departments/$deptId/');
+      final body = <String, dynamic>{};
+      if (name != null) body['name'] = name.trim();
+      if (description != null) body['description'] = description.trim();
+      if (headId != null) body['head_id'] = headId.isEmpty ? null : headId;
+
+      final res = await _client.patch(
+        url,
+        headers: await _headers(),
+        body: jsonEncode(body),
+      );
+      final data = _parseJson(res);
+      if (res.statusCode == 200) {
+        _cachedDepartments = null;
+        _cachedUsers = null;
+        return {'success': true, 'data': data};
+      }
+      return {'success': false, 'error': _extractError(data, 'Failed to update department.')};
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: $e'};
+    }
+  }
+
+  static Future<bool> deleteDepartment(String deptId) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/departments/$deptId/');
+      final res = await _client.delete(url, headers: await _headers());
+      if (res.statusCode == 204 || res.statusCode == 200) {
+        _cachedDepartments = null;
+        _cachedUsers = null;
+        _cachedDashboard = null;
+        return true;
+      }
+    } catch (e) {
+      debugPrint('deleteDepartment error: $e');
+    }
+    return false;
+  }
+
+  static Future<Map<String, dynamic>> addDepartmentMembers(String deptId, List<String> userIds) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/departments/$deptId/members/');
+      final res = await _client.post(
+        url,
+        headers: await _headers(),
+        body: jsonEncode({'user_ids': userIds}),
+      );
+      final data = _parseJson(res);
+      if (res.statusCode == 200) {
+        _cachedDepartments = null;
+        _cachedUsers = null;
+        return {'success': true, 'data': data};
+      }
+      return {'success': false, 'error': _extractError(data, 'Failed to add members.')};
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: $e'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> removeDepartmentMember(String deptId, String userId) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/auth/departments/$deptId/members/$userId/');
+      final res = await _client.delete(url, headers: await _headers());
+      final data = _parseJson(res);
+      if (res.statusCode == 200) {
+        _cachedDepartments = null;
+        _cachedUsers = null;
+        return {'success': true, 'data': data};
+      }
+      return {'success': false, 'error': _extractError(data, 'Failed to remove member.')};
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: $e'};
+    }
+  }
+
   // --- Dashboard & Projects ---
 
   static Future<Map<String, dynamic>?> getDashboard({bool forceRefresh = false}) async {
@@ -346,22 +695,71 @@ class ApiService {
     required String name,
     required String key,
     String description = '',
+    String? departmentId,
+    String? leadId,
+    List<String>? memberIds,
   }) async {
     final url = Uri.parse('$baseUrl/api/projects/items/');
+    final body = <String, dynamic>{
+      'name': name,
+      'key': key.toUpperCase(),
+      'description': description,
+    };
+    if (departmentId != null && departmentId.isNotEmpty) body['department'] = departmentId;
+    if (leadId != null && leadId.isNotEmpty) body['lead'] = leadId;
+    if (memberIds != null) body['members'] = memberIds;
+
     final res = await _client.post(
       url,
       headers: await _headers(),
-      body: jsonEncode({'name': name, 'key': key.toUpperCase(), 'description': description}),
+      body: jsonEncode(body),
     );
     if (res.statusCode == 201) {
       final data = jsonDecode(res.body);
       _cachedDashboard = null;
+      _cachedUsers = null;
       if (_cachedProjects != null) {
         _cachedProjects = [data, ..._cachedProjects!];
       }
       return data;
     }
     return null;
+  }
+
+  static Future<bool> updateProject(
+    String projectId, {
+    String? name,
+    String? description,
+    String? status,
+    String? departmentId,
+    String? leadId,
+    List<String>? memberIds,
+  }) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/projects/items/$projectId/');
+      final body = <String, dynamic>{};
+      if (name != null) body['name'] = name;
+      if (description != null) body['description'] = description;
+      if (status != null) body['status'] = status;
+      if (departmentId != null) body['department'] = departmentId.isEmpty ? null : departmentId;
+      if (leadId != null) body['lead'] = leadId.isEmpty ? null : leadId;
+      if (memberIds != null) body['members'] = memberIds;
+
+      final res = await _client.patch(
+        url,
+        headers: await _headers(),
+        body: jsonEncode(body),
+      );
+      if (res.statusCode == 200) {
+        _cachedProjects = null;
+        _cachedUsers = null;
+        _cachedDashboard = null;
+        return true;
+      }
+    } catch (e) {
+      debugPrint('updateProject error: $e');
+    }
+    return false;
   }
 
   static Future<List<dynamic>> getTasks({String? projectId, String? status, bool forceRefresh = false}) async {
@@ -399,28 +797,70 @@ class ApiService {
     String description = '',
     String priority = 'medium',
     String taskType = 'task',
+    String? assigneeId,
   }) async {
     final url = Uri.parse('$baseUrl/api/projects/tasks/');
+    final body = <String, dynamic>{
+      'project': projectId,
+      'title': title,
+      'description': description,
+      'priority': priority,
+      'task_type': taskType,
+    };
+    if (assigneeId != null && assigneeId.isNotEmpty) {
+      body['assignee'] = assigneeId;
+    }
+
     final res = await _client.post(
       url,
       headers: await _headers(),
-      body: jsonEncode({
-        'project': projectId,
-        'title': title,
-        'description': description,
-        'priority': priority,
-        'task_type': taskType,
-      }),
+      body: jsonEncode(body),
     );
     if (res.statusCode == 201) {
       final data = jsonDecode(res.body);
       _cachedDashboard = null;
+      _cachedUsers = null;
+      _cachedProjects = null;
       if (_cachedTasks != null) {
         _cachedTasks = [data, ..._cachedTasks!];
       }
       return data;
     }
     return null;
+  }
+
+  static Future<bool> updateTask(
+    String taskId, {
+    String? status,
+    String? priority,
+    String? assigneeId,
+    String? title,
+    String? description,
+  }) async {
+    try {
+      final url = Uri.parse('$baseUrl/api/projects/tasks/$taskId/');
+      final body = <String, dynamic>{};
+      if (status != null) body['status'] = status;
+      if (priority != null) body['priority'] = priority;
+      if (assigneeId != null) body['assignee'] = assigneeId.isEmpty ? null : assigneeId;
+      if (title != null) body['title'] = title;
+      if (description != null) body['description'] = description;
+
+      final res = await _client.patch(
+        url,
+        headers: await _headers(),
+        body: jsonEncode(body),
+      );
+      if (res.statusCode == 200) {
+        _cachedTasks = null;
+        _cachedUsers = null;
+        _cachedDashboard = null;
+        return true;
+      }
+    } catch (e) {
+      debugPrint('updateTask error: $e');
+    }
+    return false;
   }
 
   static Future<bool> updateTaskStatus(String taskId, String newStatus) async {
@@ -649,13 +1089,15 @@ class ApiService {
         _isPrefetching = false;
         return;
       }
-      // Concurrently prefetch core resources in parallel
       await Future.wait([
         _fetchDashboardDirect(),
         _fetchProjectsDirect(),
         _fetchTasksDirect(),
         _fetchApprovalsDirect(),
         _fetchDocumentsDirect(),
+        _fetchTeamUsersDirect(),
+        _fetchDepartmentsDirect(),
+        _fetchRolesDirect(),
       ]).timeout(const Duration(seconds: 8), onTimeout: () => []);
     } catch (_) {} finally {
       _isPrefetching = false;

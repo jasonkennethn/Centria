@@ -34,7 +34,7 @@ if [ -d "assets" ]; then
 fi
 
 # Generate static route directory fallbacks and 404.html so direct URL refresh works on any host
-for route in dashboard projects tasks knowledge approvals admin splash; do
+for route in dashboard projects tasks knowledge approvals admin splash users departments; do
     mkdir -p "build/web/$route"
     cp -f build/web/index.html "build/web/$route/index.html" 2>/dev/null || true
 done
